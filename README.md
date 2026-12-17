@@ -1,90 +1,183 @@
-# Hardcore Challenge Tracker 2
+# Hardcore Challenge Tracker
 
-## Overview
-Hardcore Challenge Tracker 2 is a World of Warcraft addon designed for a contest on WoW Classic Hardcore. In this contest, players are split into two teams and earn points by:
-- Leveling up
-- Competing in team tug-of-war events
-- Completing achievements
-- Completing feats 
-- Completing bounties
+A World of Warcraft addon for hardcore contests between friends. Players pick one of two sides and earn
+points for levels, achievements, bounties and feats; deaths cost points. Progress is shared with the
+other players over Battle.net and your guild, so everyone sees live standings. Contests are created
+and joined in game: nobody edits a file or types a BattleTag.
 
-**Contest Rules:**
-- All players must be on the same official hardcore server (as of 2024, these servers enforce a no-resurrection rule).
-- If a player dies, points earned from leveling, achievements, and bounties are halved (truncated).
-- Tug-of-war points and feats remain unchanged upon death.
-- All players are on the same faction and guild but are split into two teams.
+Targets **WoW Forever** (Interface 16001) and also loads on Classic Era (11508/11509).
 
-## Features
-- **Level Tracking:** Points are awarded based on level milestones (1–20: 1 pt per level, 21–40: 2 pts, 41–60: 3 pts).
-- **Achievements & Feats:** Completion of achievements and feats award bonus points.
-- **Team Tug-of-War:** Special events where teams compete for additional points.
-- **Real-Time Communication:** Uses AceComm to broadcast events so that every team member gets updated with other characters’ progress.
-- **UI Display:** An in-game GUI (built with AceGUI) shows team info, character stats, achievements, and chat logs.
+## For players
 
-## File Organization
-The addon is organized into several Lua modules to separate concerns:
+Install by unzipping a release into `Interface\AddOns` (the folder must be named
+`HardcoreChallengeTracker`).
 
-- **Core.lua:**  
-  - The entry point for the addon.
-  - Initializes AceDB (data persistence) using AceDB-3.0.
-  - Registers AceConfig options (with AceConfig-3.0, AceConfigDialog-3.0, and AceDBOptions-3.0) for in-game configuration.
-  - Sets up the AceAddon event system (via AceEvent-3.0) and registers chat commands.
-  - Sets the owner for the EventModule.
+| Command | What it does |
+| --- | --- |
+| `/hct` | open or close the tracker |
+| `/hct sync` | share your data and ask the other players for theirs right now |
+| `/hct options` | settings: announcements, debug mode |
+| `/hct help` | every command |
 
-- **DataModule.lua:**  
-  - Manages all data operations, including:
-    - Accessing and updating character and team data stored in AceDB.
-    - Handling achievement logic (e.g., awarding level milestones and achievements).
-    - Propagating character metadata (such as level, class, and race).
-  - Uses helper functions to retrieve the AceDB profile (via `HCT.db.profile`).
+### Starting a contest
 
-- **EventModule.lua:**  
-  - Registers for game events (e.g., `PLAYER_LEVEL_UP`, `PLAYER_DEAD`, `COMBAT_LOG_EVENT`, `CHAT_MSG_ADDON`, etc.).
-  - Processes incoming events and broadcasts them to other players using AceComm-3.0.
-  - Implements deduplication of events and updates the AceDB stored eventLog.
-  - Provides additional event handlers (e.g., for combat log events to track damage and healing).
+1. One player opens `/hct` and, on the **Contest** tab, names the contest and its two sides, picks the
+   players per side and which faction counts, and clicks *Create contest*.
+2. Friends see it on their own Contest tab: contests their online Battle.net friends and guildmates
+   are in are listed automatically. The creator can also click *Invite* next to a friend.
+3. Each player picks a side. A full side can't be joined. Players can switch sides until the creator
+   clicks *Start contest*; then the sides lock (players can still take an open seat).
 
-- **UIModule.lua:**  
-  - Constructs the graphical user interface (GUI) using AceGUI-3.0.
-  - Displays team information, character stats, achievements, and a chat panel.
-  - Aggregates data from AceDB to create real-time visual updates for players.
+Everyone must be Battle.net friends with the creator, or share their guild, to join. After that, data
+reaches every member as long as each is friends with at least one other member or shares a guild with
+one: members pass on what they hear. The creator has to be online while players join, not after.
 
-- **ChatModule.lua:**  
-  - Handles team chat messages.
-  - Sends and receives team chat messages through AceComm-3.0.
-  - Integrates with the UI so players can communicate within the addon.
+### Scoring
 
-## Ace3 Libraries and Data Flow
-The addon leverages [the Ace3 framework](https://www.wowace.com/projects/ace3/pages/getting-started) to simplify development and ensure consistency:
-- **AceAddon-3.0:** Provides the base addon object and modular architecture.
-- **AceEvent-3.0:** Manages event registration and dispatch, allowing the addon to respond to WoW API events.
-- **AceConsole-3.0:** Offers easy-to-use chat command support.
-- **AceTimer-3.0:** Enables scheduled and repeating timers for tasks like periodic event broadcasts.
-- **AceSerializer-3.0:** Serializes and deserializes data for communication between players.
-- **AceComm-3.0:** Handles addon messaging over chat channels, allowing for real-time synchronization.
-- **AceDB-3.0:** Provides a robust saved variables system with support for profiles.
-- **AceConfig-3.0 & AceConfigDialog-3.0:** Build in-game configuration panels.
-- **AceDBOptions-3.0:** Automatically creates profile management options for your addon.
+* **Levels:** 1 point per level for 1-20, 3 for 21-40, 5 for 41-60, plus level checkpoints every ten
+  levels (5 at level 10 up to 80 at level 60). A level 60 is worth 380; a level 10 alt 15.
+* **Achievements**, once per character: profession mastery, dungeon clears (1 to 5 points by
+  difficulty), every raid boss (end bosses worth more), raid attunements and dungeon keys, gold
+  earned (mail and trades don't count), and first and epic mounts.
+* **Bounties:** repeatable, such as every 100 level-appropriate cloth looted, every 250 kills, every 3
+  dungeons cleared, a clear with a full guild group, each new named rare, or each Exalted faction.
+* **Feats:** only the first character in the contest to complete a feat scores it.
+* **Not tracked yet:** Ear Collector (duel to the death) and Beast Artisan (hunter pet abilities):
+  `/hct record` captures how the game reports them so they can be added. A few others are heuristics
+  on Forever because addons get no combat log: Acrophilia (a death within a second of landing from a
+  long fall), GrAy-okay (grey mobs you had targeted when they died) and Lone Wolf (the dead mob must
+  still be your target). Mr. Worldwide compares each zone's revealed map pieces with the game's own
+  map data ([Config/MapData.lua](Config/MapData.lua), generated by `tools/map_data.py`).
+* **Death:** a dead character keeps half of its level, achievement and bounty points, rounded down
+  per category. Feat points are never lost.
 
-**Data Flow Overview:**
-1. **Initialization:**  
-   When the addon loads, Core.lua initializes AceDB with a defaults table. Character and team data are stored under `HCT.db.profile`.
-2. **Event Propagation:**  
-   Game events (e.g., leveling up) trigger event handlers in EventModule.lua. These handlers update the local AceDB data and then broadcast a serialized event using AceComm-3.0.
-3. **Data Merging:**  
-   Other clients receive these events via their CHAT_MSG_ADDON handler. Each client then deserializes the event and calls ProcessEvent to update its local copy of AceDB.
-4. **UI Updates:**  
-   The UIModule reads from AceDB (using helper functions) and updates the GUI to display the latest character stats, achievements, and team progress.
+The in-game *Rules* tab is generated from the same configuration the scoring code uses.
 
-## Onboarding & Development Guidelines
-- **Development Tips:**  
-  - Use the provided helper functions (like GetDB()) for all database access.
-  - Add print statements or use a debugging library to trace event propagation and data updates.
-  - When modifying event handling or data updates, ensure that changes are broadcast so that all team members maintain a synchronized state.
+## Changing the rules
 
-## Setup and Reload Tips
-- Clone the repo into C:\Program Files (x86)\World of Warcraft\_classic_era_\Interface\AddOns\HardcoreChallengeTracker2
-- Libs and Core.lua should be directly inside the HardcoreChallengeTracker2 folder.
-- Open the game and ensure the addon is enabled. Upon entering the world, the addon should say: "Hardcore Challenge Tracker 2 loaded. Use /hct2 to open the UI window."
-- After pulling changes or doing some quick changes yourself, save your files and type "/reload" in-game. This will fully reload all your addons, including your new changes.
-- Use LLMs to verify Lua and Ace3 syntax, and for understanding error messages.
+The scoring rules and lobby defaults live in [Config/Rules.lua](Config/Rules.lua); achievements, feats,
+bounties, dungeons, raids and attunements are data in [Config/Definitions.lua](Config/Definitions.lua).
+
+* Definition IDs are stored and sent between players. Never renumber one; retire it and add a new ID.
+* Everyone must run the same version, so ship changes as a new release (`python tools/dev.py package`).
+
+## How it works
+
+```
+HardcoreChallengeTracker.toc   load order
+embeds.xml                      vendored Ace3 libraries (Libs/, see Libs/README.md)
+Core/        Init (addon object, shared namespace), Util, Log, Compat, Events, Diagnostics
+Config/      Rules and definitions: data only
+Data/        Store (SavedVariables and merging), Teams, Scoring, Achievements, Player, Lobby (contests)
+Sync/        Protocol (wire format, validation), Friends (Battle.net), Transport (guild + Battle.net), Sync
+Trackers/    game events -> Player operations (character, professions, dungeons, raids, quests, ...)
+UI/          MainWindow with a page registry, Pages/*, Options, Commands
+tests/       mocked WoW client and specs (not shipped)
+tools/       dev.py: tests, linking into the game, reading the in-game log, packaging
+```
+
+Design rules:
+
+* **No globals.** Every file receives the addon's private namespace (`local _, ns = ...`). The only
+  globals are the two SavedVariables, the slash command names and the window's frame name.
+* **Layers.** Trackers translate game events into calls on `ns.Player`, the local player's facade.
+  Only `Player` and `Sync` write through `ns.Store`, the repository. Scoring and achievement rules are
+  pure functions over the stored records. The UI only reads.
+* **Events.** `ns.Events` dispatches WoW events and the addon's internal messages (`ns.MSG`). Each
+  handler runs in `ns.SafeCall`, so one failing handler is logged with its stack and the rest still run.
+  Events the client lacks are skipped instead of raising.
+* **Client differences live in `Core/Compat.lua`.** No other file checks which WoW client is running.
+
+### Contests
+
+The contest record (name, sides, cap, faction rule, state, members) is owned by its creator's client.
+Joining or switching sides is a request to that client, which checks the cap and records the seat, so
+two players can never take the last seat at once. The record is shared like any other, and each player
+belongs to one contest at a time; joining another starts fresh.
+
+Clients greet their online Battle.net friends and guild (HELLO) at login and every few minutes. That
+is how the Contest tab knows which friends have the addon and which contests they are in.
+
+### Data model and sync
+
+Contest data is in `HardcoreChallengeTrackerDB.global`. Users are keyed by BattleTag and characters
+by **player GUID**: on WoW Forever first names are not unique, characters have surnames, and realms
+have no name.
+
+Each record is owned by the player who created it, and only the owner changes it. Copies merge
+without conflicts: level only rises, death is permanent, completions and counters only grow, and the
+few other fields (name, team) take the newer revision. Applying a stale or duplicate record is
+harmless, so an out-of-date peer can never revive a dead character or roll a level back.
+
+Messages go to the guild channel (AceComm, one priority so split messages never interleave) and, over
+Battle.net, to each online friend in the contest. Battle.net messages are split into numbered parts of
+255 bytes and reassembled by number, because the service does not keep their order, and the sender's
+BattleTag comes from the friends list, so it can't be faked.
+
+On login a client sends its own records and a digest of everything it holds. Owners answer with their
+own newer records at once. Other members relay records of players who may be offline, after a random
+delay, and on the guild channel skip anything someone else already sent. Records that change a copy
+are passed on to member friends other than the one they came from, so members who aren't friends with
+each other still hear about each other. Owners re-send every 15 minutes, because the client drops
+addon messages during encounter lockdown.
+
+### WoW Forever notes
+
+WoW Forever (codename *Camelot*) is a fork of the **retail** client with vanilla content, so retail
+rules apply:
+
+* `COMBAT_LOG_EVENT_UNFILTERED` is not available to addons. Dungeon clears come from `ENCOUNTER_END`,
+  `BOSS_KILL` and, inside dungeons, the "X dies, you gain N experience" message.
+* `GetRealmName()` returns `""`. `UnitName()` returns a first name and a surname, and other players
+  appear as "First Surname".
+* Professions use the retail `GetProfessions` / `GetProfessionInfo` and `C_SkillInfo` APIs, matched
+  by name, because Forever reports its own skill line IDs.
+* Values can be *secret* (for example chat text during encounters). `Compat.Readable` turns them into
+  `nil` before anything compares them.
+
+## Development
+
+Requires Python 3. Tests run the real addon and the real Ace3 libraries on Lua 5.1 (the `lupa`
+package) against a mocked client, so most changes can be verified without starting the game.
+
+```
+python tools/dev.py setup     # once: creates tools/.venv with the Lua runtime
+python tools/dev.py test      # syntax check + the full suite (filter: test sync)
+```
+
+The mock (`tests/mock/world.lua`) runs several clients in one process and connects them through a
+simulated guild channel and Battle.net (friendships, and messages delivered out of order), so
+multi-player play is testable on one machine. `test --seed N` varies timing; run a few seeds after
+changing sync. After every test it fails on
+Lua errors, on errors the addon caught and logged, and on lint: addon code reading an undefined global
+or writing a new one.
+
+### In the game
+
+```
+python tools/dev.py link      # once: junctions this repo into the game's AddOns folder, then restart the game
+```
+
+After that the loop is: edit, `/reload` in game, test, `/reload` again so the client writes
+SavedVariables, then:
+
+```
+python tools/dev.py log       # the addon's debug log and any captured Lua errors, with stacks
+python tools/dev.py db        # the saved contest data
+```
+
+`/hct debug` echoes the debug log to chat and turns on Lua error popups. `/hct diag` records what
+the client returns for every API the addon relies on, which is the quickest way to check a new client
+build. `/hct record` writes every game event that fires (with its arguments) to the log until you run
+it again: the way to learn how the client reports something before writing a tracker for it. Set
+`WOW_DIR` to point the tools at another client folder.
+
+After a game patch, `python tools/map_data.py` refreshes the zone map data from the client's tables.
+
+### Releasing
+
+Bump `## Version` in the `.toc`, then `python tools/dev.py package` builds
+`dist/HardcoreChallengeTracker-<version>.zip` containing only the files the game loads.
+
+`python tools/points_guide.py` regenerates `HCT-Points-Guide.pdf`, the players' guide to scoring,
+from the rules and definitions. Run it whenever `Config/` changes.

@@ -1,0 +1,65 @@
+## Interface: 16001, 11508, 11509
+## Title: Hardcore Challenge Tracker
+## Notes: Hardcore contests between friends: pick sides, then race for levels, achievements and bounties. Deaths cost points.
+## Author: HCT contributors
+## Version: 2.0.0
+## SavedVariables: HardcoreChallengeTrackerDB, HardcoreChallengeTrackerLog
+## IconTexture: Interface\Icons\INV_Misc_Bone_HumanSkull_01
+
+# Libraries (vendored Ace3)
+embeds.xml
+
+# Core: namespace, helpers, logging, client compatibility, event bus
+Core\Init.lua
+Core\Util.lua
+Core\Log.lua
+Core\Compat.lua
+Core\Events.lua
+Core\Diagnostics.lua
+Core\Recorder.lua
+
+# Contest configuration and definitions (data only)
+Config\Rules.lua
+Config\Definitions.lua
+Config\MapData.lua
+
+# Domain: storage, sides, scoring, achievements, the local player, the contest lobby
+Data\Store.lua
+Data\Teams.lua
+Data\Scoring.lua
+Data\Achievements.lua
+Data\Player.lua
+Data\Lobby.lua
+
+# Sharing data with friends and the guild
+Sync\Protocol.lua
+Sync\Friends.lua
+Sync\Transport.lua
+Sync\Sync.lua
+
+# Game event adapters
+Trackers\ChatParse.lua
+Trackers\CharacterTracker.lua
+Trackers\ProfessionTracker.lua
+Trackers\DungeonTracker.lua
+Trackers\BountyTracker.lua
+Trackers\ZoneTracker.lua
+Trackers\QuestTracker.lua
+Trackers\ReputationTracker.lua
+Trackers\ItemTracker.lua
+Trackers\SpellTracker.lua
+Trackers\StateTracker.lua
+Trackers\RollTracker.lua
+Trackers\MoneyTracker.lua
+Trackers\ExplorationTracker.lua
+
+# Interface
+UI\Widgets.lua
+UI\MainWindow.lua
+UI\Pages\Contest.lua
+UI\Pages\Overview.lua
+UI\Pages\Characters.lua
+UI\Pages\Achievements.lua
+UI\Pages\Rules.lua
+UI\Options.lua
+UI\Commands.lua
