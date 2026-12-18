@@ -76,6 +76,15 @@ function Compat.PlayerGUID()
     return ReadableString(UnitGUID("player"))
 end
 
+-- Remote appearances aren't synced. Use the client's cached portrait variant when available.
+function Compat.PortraitSex(guid)
+    if guid == Compat.PlayerGUID() and UnitSex then return Compat.Readable(UnitSex("player")) end
+    if guid and GetPlayerInfoByGUID then
+        local ok, _, _, _, _, sex = pcall(GetPlayerInfoByGUID, guid)
+        if ok then return Compat.Readable(sex) end
+    end
+end
+
 -- The server segment of a player GUID ("Player-<server>-<id>"), which on Forever stands in for the
 -- realm. Used for display and diagnostics only.
 function Compat.ServerID(guid)
@@ -308,6 +317,84 @@ function Compat.Health(unit)
     local hp, max = Compat.Readable(UnitHealth(unit)), Compat.Readable(UnitHealthMax(unit))
     if type(hp) ~= "number" or type(max) ~= "number" or max <= 0 then return nil end
     return hp, max
+end
+
+---------------------------------------------------------------------------------------------------
+-- Drawing (the custom-drawn parts of the window: UI/Skin.lua)
+---------------------------------------------------------------------------------------------------
+
+-- The template frames with SetBackdrop need on retail-engine clients (Forever, Classic Era 1.13+).
+function Compat.BackdropTemplate()
+    return BackdropTemplateMixin and "BackdropTemplate" or nil
+end
+
+-- The client's standard font (it follows the game's language).
+function Compat.BodyFont()
+    local path = GameFontNormal and GameFontNormal:GetFont()
+    return ReadableString(path) or "Fonts\\FRIZQT__.TTF"
+end
+
+-- Morpheus, the game's title lettering, for languages it has letters for (the _CYR file has Latin
+-- and Cyrillic; LibSharedMedia uses it on these clients too). Other languages get the standard font.
+local MORPHEUS_LOCALES = {
+    enUS = true, enGB = true, deDE = true, frFR = true, esES = true, esMX = true, itIT = true,
+    ptBR = true, ruRU = true,
+}
+function Compat.TitleFont()
+    if MORPHEUS_LOCALES[GetLocale and GetLocale() or "enUS"] then return "Fonts\\MORPHEUS_CYR.TTF" end
+    return Compat.BodyFont()
+end
+
+-- A two-color gradient on a texture. Retail-engine clients take color objects; older ones took
+-- numbers (SetGradientAlpha).
+function Compat.SetGradient(texture, orientation, r1, g1, b1, a1, r2, g2, b2, a2)
+    texture:SetTexture("Interface\\Buttons\\WHITE8X8")
+    if CreateColor and pcall(texture.SetGradient, texture, orientation,
+        CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2)) then
+        return
+    end
+    if texture.SetGradientAlpha then
+        texture:SetGradientAlpha(orientation, r1, g1, b1, a1, r2, g2, b2, a2)
+        return
+    end
+    texture:SetVertexColor((r1 + r2) / 2, (g1 + g2) / 2, (b1 + b2) / 2, (a1 + a2) / 2)
+end
+
+-- Clips a texture to a circle (portraits, emblems). Without mask support it stays square.
+function Compat.MaskCircle(owner, texture)
+    if not (owner.CreateMaskTexture and texture.AddMaskTexture) then return end
+    local mask = owner:CreateMaskTexture()
+    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetAllPoints(texture)
+    texture:AddMaskTexture(mask)
+end
+
+local CLASS_ICONS = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+
+-- Shows a class's icon (classFile such as "WARRIOR"), or a question mark for an unknown class.
+function Compat.SetClassIcon(texture, classFile)
+    local coords = CLASS_ICON_TCOORDS and classFile and CLASS_ICON_TCOORDS[classFile]
+    if coords then
+        texture:SetTexture(CLASS_ICONS)
+        texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+    else
+        texture:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+        texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    end
+end
+
+-- The smallest (and largest) size a resizable frame may be dragged to.
+function Compat.SetResizeBounds(frame, minWidth, minHeight, maxWidth, maxHeight)
+    if frame.SetResizeBounds then
+        if maxWidth then
+            frame:SetResizeBounds(minWidth, minHeight, maxWidth, maxHeight)
+        else
+            frame:SetResizeBounds(minWidth, minHeight)
+        end
+    elseif frame.SetMinResize then
+        frame:SetMinResize(minWidth, minHeight)
+        if maxWidth and frame.SetMaxResize then frame:SetMaxResize(maxWidth, maxHeight) end
+    end
 end
 
 ---------------------------------------------------------------------------------------------------

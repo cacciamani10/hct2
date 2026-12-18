@@ -44,8 +44,8 @@ def lua_runtime():
     except ImportError:
         venv_python = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         if venv_python.exists() and Path(sys.executable).resolve() != venv_python.resolve():
-            # Re-run this command with the project's virtualenv.
-            sys.exit(subprocess.call([str(venv_python), __file__, *sys.argv[1:]]))
+            # Re-run this command (dev.py, or a tool that imports it) with the project's virtualenv.
+            sys.exit(subprocess.call([str(venv_python), sys.argv[0], *sys.argv[1:]]))
         sys.exit("lupa is not installed. Run: python tools/dev.py setup")
     return lua51.LuaRuntime(unpack_returned_tuples=True, encoding="utf-8")
 
@@ -226,6 +226,7 @@ def cmd_package(_args) -> int:
     files = {TOC.resolve(), (ROOT / "embeds.xml").resolve(), (ROOT / "LICENSE").resolve()}
     files.update(addon_files())
     files.update(p.resolve() for p in (ROOT / "Libs").rglob("*") if p.suffix in (".xml", ".txt"))
+    files.update(p.resolve() for p in (ROOT / "Media").rglob("*.tga"))  # tools/make_art.py
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(files):
             z.write(f, f"{ADDON}/{rel(f)}")

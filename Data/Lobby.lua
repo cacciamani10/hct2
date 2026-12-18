@@ -1,10 +1,11 @@
 -- Data/Lobby.lua
--- Contests are made in game: someone creates one, friends join a side, the creator starts it.
+-- Contests are made in game: someone creates one, friends join a team, the creator starts it.
 --
---   * The creator ("host") owns the contest record. Joining or switching sides is a request to the
---     host's client, which checks the side's cap and records the seat, so two players can never take
+--   * The creator ("host") owns the contest record. Joining or switching teams is a request to the
+--     host's client, which checks the team's cap and records the seat, so two players can never take
 --     the last seat at once. The host must be online while people join; after that it doesn't matter.
---   * Players choose their side. Switching is allowed until the host starts the contest.
+--   * Players choose their team. Switching is allowed until the host starts the contest. In an
+--     every-player-for-themselves contest there are no teams, only seats (Data/Teams.lua).
 --   * Presence: clients greet their online Battle.net friends and guildmates (HELLO), so the Contest
 --     tab can show who has the addon and which contests friends are in, ready to join.
 -- Messages arrive through Sync/Sync.lua; contest state lives in Data/Store.lua.
@@ -48,6 +49,28 @@ end
 
 function Lobby:PendingJoin()
     return self.pendingJoin
+end
+
+-- Clients greet every few minutes (Sync's HELLO_INTERVAL, 300 seconds); a player heard from within
+-- a little over two greetings is taken to be online.
+local ONLINE_WINDOW = 660
+
+-- Other members of our contest who are online as far as we can tell: a Battle.net friend in this
+-- game right now, or a player whose greeting arrived recently. Sorted BattleTags.
+function Lobby:OnlineMembers()
+    local contest, list = self:Contest(), {}
+    if not contest then return list end
+    local online, now = {}, GetTime()
+    for _, friend in ipairs(ns.Friends:Online()) do
+        if contest.members[friend.battleTag] then online[friend.battleTag] = true end
+    end
+    for tag, seen in pairs(self.presence) do
+        if contest.members[tag] and now - seen.seen <= ONLINE_WINDOW then online[tag] = true end
+    end
+    online[Me() or ""] = nil
+    for tag in pairs(online) do list[#list + 1] = tag end
+    table.sort(list, function(a, b) return a:lower() < b:lower() end)
+    return list
 end
 
 -- Contests we could join: invitations first, then others friends and guildmates are in.
@@ -98,7 +121,9 @@ end
 -- Actions
 ---------------------------------------------------------------------------------------------------
 
--- opts = { name, cap, faction (nil = either), teams = { name, name }, team = the creator's side }
+-- opts = { name, format ("teams" default, "factions", "solo"), cap (per team, or in all for solo),
+--          faction (nil = either; not for "factions"), teams = { name, ... } (2 to 4; "teams" only),
+--          team = the creator's team (default 1, or their character's faction's side) }
 function Lobby:Create(opts)
     if not ns.Player.ready then return false, "your identity is not known yet" end
     local current = self:Contest()
@@ -107,24 +132,32 @@ function Lobby:Create(opts)
     end
     if current and current.host ~= Me() then self:Leave() end
     local now, me = ns.Compat.Now(), Me()
-    local defaults = ns.Rules.defaultTeams
+    local format = (opts.format == "factions" or opts.format == "solo") and opts.format or "teams"
+    local teams, team = {}, nil
+    if format == "teams" then
+        local names, defaults = opts.teams or {}, ns.Rules.defaultTeams
+        for i = 1, math.min(math.max(#names, 2), #defaults) do
+            teams[i] = { name = (names[i] and names[i] ~= "" and names[i]) or defaults[i].name }
+        end
+        team = (opts.team and teams[opts.team]) and opts.team or 1
+    elseif format == "factions" then
+        team = (opts.team and ns.Rules.factionTeams[opts.team]) and opts.team or ns.Teams:OwnFactionSide()
+    end
     local record = ns.Protocol.SanitizeContest({
-        id = me .. "-" .. now, name = opts.name, host = me, createdAt = now, cap = opts.cap,
-        faction = opts.faction, state = "lobby", rev = 1, updatedAt = now,
-        teams = {
-            { name = (opts.teams and opts.teams[1] ~= "" and opts.teams[1]) or defaults[1].name },
-            { name = (opts.teams and opts.teams[2] ~= "" and opts.teams[2]) or defaults[2].name },
-        },
-        members = { [me] = { team = opts.team or 1, joinedAt = now } },
+        id = me .. "-" .. now, name = opts.name, host = me, createdAt = now, format = format, cap = opts.cap,
+        faction = opts.faction, state = "lobby", rev = 1, updatedAt = now, teams = teams,
+        members = { [me] = { team = team, joinedAt = now } },
     })
+    if not record or not record.members[me] then return false, "the contest's settings are not valid" end
     ns.Store:AdoptContest(record)
-    ns.Print("Contest \"%s\" created. Invite friends from the Contest tab (/hct).", record.name)
+    ns.Print("Contest \"%s\" created. Invite friends from the %s tab (/hct).", record.name,
+        format == "solo" and "Players" or "Teams")
     ns.Sync:SendHello(false)
     return true
 end
 
--- Asks to join `contest` on side `team`, or to switch to it if we're already in. Players choose
--- their own side; the host's client checks there is room.
+-- Asks to join `contest` on team `team` (nil when every player is on their own), or to switch to it
+-- if we're already in. Players choose their own team; the host's client checks there is room.
 function Lobby:RequestJoin(contest, team)
     local me = Me()
     if contest.host == me then return self:Seat(me, team) end
@@ -169,7 +202,7 @@ function Lobby:Start()
         c.state, c.startedAt = "started", ns.Compat.Now()
         return true
     end)
-    ns.Print("|cff40ff40\"%s\" has started!|r Sides are locked. Good luck!", contest.name)
+    ns.Print("|cff40ff40\"%s\" has started!|r %sGood luck!", contest.name, Lobby.LockedNote(contest))
     return true
 end
 
@@ -188,26 +221,42 @@ end
 -- Host side
 ---------------------------------------------------------------------------------------------------
 
--- Seats a player on a side of our contest if the rules allow. Returns ok, reason.
+-- Seats a player on a team of our contest (any team: nil, when every player is on their own) if
+-- the rules allow. Returns ok, reason.
 function Lobby:Seat(battleTag, team)
     local contest = self:Contest()
     if not contest or contest.host ~= Me() then return false, "only the contest's creator can seat players" end
-    team = tonumber(team)
-    if not team or not contest.teams[team] then return false, "there is no such side" end
     local member = contest.members[battleTag]
-    if member and member.team == team then return true end
-    if member and contest.state == "started" then return false, "sides are locked now that the contest has started" end
-    if not ns.Teams:HasRoom(contest, team, battleTag) then
-        return false, string.format("%s is full", contest.teams[team].name)
+    if ns.Teams:IsSolo(contest) then
+        if member then return true end
+        if not ns.Teams:HasRoom(contest, nil, battleTag) then return false, "the contest is full" end
+        team = nil
+    else
+        team = tonumber(team)
+        if not team or not contest.teams[team] then return false, "there is no such team" end
+        if member and member.team == team then return true end
+        if member and contest.state == "started" then return false, "teams are locked now that the contest has started" end
+        if not ns.Teams:HasRoom(contest, team, battleTag) then
+            return false, string.format("%s is full", contest.teams[team].name)
+        end
     end
     ns.Store:MutateContest(function(c)
         c.members[battleTag] = { team = team, joinedAt = member and member.joinedAt or ns.Compat.Now() }
         return true
     end)
     if battleTag ~= Me() then
-        ns.Print("%s %s %s.", battleTag, member and "switched to" or "joined", ns.Teams:Colored(team))
+        if not team then
+            ns.Print("%s joined.", battleTag)
+        else
+            ns.Print("%s %s %s.", battleTag, member and "switched to" or "joined", ns.Teams:Colored(team))
+        end
     end
     return true
+end
+
+-- "Teams are locked. " for a started contest with teams; "" without teams.
+function Lobby.LockedNote(contest)
+    return ns.Teams:IsSolo(contest) and "" or "Teams are locked. "
 end
 
 function Lobby:OnJoinRequest(from, data)
@@ -256,7 +305,7 @@ function Lobby:OnContest(from, record)
             ns.Store:LeaveContest()
             ns.Print("You are no longer in \"%s\".", record.name)
         elseif record.state == "started" and not wasStarted then
-            ns.Print("|cff40ff40\"%s\" has started!|r Sides are locked. Good luck!", record.name)
+            ns.Print("|cff40ff40\"%s\" has started!|r %sGood luck!", record.name, Lobby.LockedNote(record))
         end
         return true
     end
@@ -268,7 +317,12 @@ function Lobby:OnContest(from, record)
         self.pendingJoin = nil
         self.invites[record.id] = nil
         ns.Store:AdoptContest(record)
-        ns.Print("You joined %s in \"%s\". Good luck!", ns.Teams:Colored(record.members[me].team), record.name)
+        local team = record.members[me].team
+        if team then
+            ns.Print("You joined %s in \"%s\". Good luck!", ns.Teams:Colored(team, nil, record), record.name)
+        else
+            ns.Print("You joined \"%s\". Good luck!", record.name)
+        end
         Changed()
         return true
     end
@@ -309,8 +363,8 @@ function Lobby:OnHello(from, data)
 end
 
 StaticPopupDialogs.HCT_INVITE = {
-    text = "%s invited you to the contest \"%s\".\n\nOpen the Contest tab to pick a side?",
-    button1 = "Pick a side",
+    text = "%s invited you to the contest \"%s\".\n\nOpen the Contest tab to join?",
+    button1 = "Open",
     button2 = "Not now",
     OnAccept = function() ns.MainWindow:Show("contest") end,
     timeout = 0,

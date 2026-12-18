@@ -73,8 +73,38 @@ function Util.FormatDate(timestamp)
     return date("%Y-%m-%d %H:%M", timestamp)
 end
 
+-- "Jan 17, 2025"
+function Util.FormatDay(timestamp)
+    if type(timestamp) ~= "number" then return "?" end
+    return (date("%b %d, %Y", timestamp):gsub(" 0(%d),", " %1,"))
+end
+
+-- 18460 -> "18,460"; -1175 -> "-1,175"
+function Util.FormatNumber(n)
+    n = math.floor((tonumber(n) or 0) + 0.5)
+    local sign, digits = n < 0 and "-" or "", tostring(math.abs(n))
+    local grouped = digits:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+    return sign .. grouped
+end
+
+-- How long ago, in a few characters: "just now", "5m ago", "3h ago", "2d ago".
+function Util.TimeAgo(seconds)
+    seconds = math.max(0, math.floor(tonumber(seconds) or 0))
+    if seconds < 60 then return "just now" end
+    if seconds < 3600 then return math.floor(seconds / 60) .. "m ago" end
+    if seconds < 86400 then return math.floor(seconds / 3600) .. "h ago" end
+    return math.floor(seconds / 86400) .. "d ago"
+end
+
 function Util.Plural(n, singular, plural)
     return n == 1 and singular or (plural or singular .. "s")
+end
+
+-- 1st, 2nd, 3rd, 4th, ... 11th, 12th, 13th, ... 21st
+function Util.Ordinal(n)
+    local tens, ones = n % 100, n % 10
+    local suffix = (tens < 11 or tens > 13) and ({ "st", "nd", "rd" })[ones] or "th"
+    return n .. suffix
 end
 
 ---------------------------------------------------------------------------------------------------

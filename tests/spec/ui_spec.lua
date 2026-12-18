@@ -57,11 +57,14 @@ T.describe("ui", {
         AceGUI.Create = create
     end },
 
-    { "the achievements page ignores other characters' updates", function()
+    { "achievements refresh for the contest or just the selected character", function()
         local world, alice, bob = Scene()
         local ns = alice.ns
         ns.MainWindow:Show("achievements")
         local page = ns.MainWindow:GetPage("achievements")
+        T.truthy(page:ShouldRefresh({ { kind = "character", key = bob.state.guid } }), "contest scope includes Bob")
+        page.state.character = alice.state.guid
+        ns.MainWindow:Refresh()
         T.falsy(page:ShouldRefresh({ { kind = "character", key = bob.state.guid } }), "someone else's kill")
         T.truthy(page:ShouldRefresh({ { kind = "character", key = alice.state.guid } }), "own change")
         T.truthy(page:ShouldRefresh({ { kind = "all" } }), "bulk sync")
@@ -79,7 +82,7 @@ T.describe("ui", {
         local page = ns.MainWindow:GetPage("contest")
         T.truthy(page.state.form, "the create form is filled with defaults")
         page.state.form.name = "Zoe's Run"
-        ns.MainWindow:Show("overview")
+        ns.MainWindow:Show("teams")
         ns.MainWindow:Show("contest")
         T.eq(page.state.form.name, "Zoe's Run", "typed text survives a redraw")
         T.truthy(ns.Lobby:Create({ name = page.state.form.name, cap = 2, team = 2, teams = { "Reds", "Blues" } }))
@@ -87,6 +90,119 @@ T.describe("ui", {
         ns.MainWindow:Show("contest")
         T.eq(ns.Store:Contest().teams[2].name, "Blues")
         T.eq(ns.Teams:ForBattleTag("Zoe#1009"), 2)
+    end },
+
+    { "every page draws in each contest format, and so does the create form", function()
+        for _, setup in ipairs({ { format = "solo" }, { format = "factions" }, { teams = { "N", "E", "S", "W" } } }) do
+            local world = T.World.New()
+            local alice = T.Client(world, { name = "Alice", battleTag = "Alice#1001", guild = "WELL MET", level = 14 })
+            local bob = T.Client(world, { name = "Bob", battleTag = "Bob#1002", guild = "WELL MET", level = 8, faction = "Horde" })
+            T.Contest(world, alice, { { bob, setup.format ~= "solo" and 2 or nil } }, setup)
+            world:Advance(15)
+            for _, client in ipairs({ alice, bob }) do
+                for _, page in ipairs(client.ns.MainWindow.pages) do
+                    client.ns.MainWindow:Show(page.key)
+                    T.eq(client.ns.MainWindow.current, page)
+                end
+            end
+            local characters = alice.ns.MainWindow:GetPage("characters")
+            characters.state.team = 4
+            alice.ns.MainWindow:Show("characters")
+            T.eq(characters.state.team, setup.teams and 4 or "all", "a team filter that doesn't exist is reset")
+
+            -- The dashboard: a card per team, or per player (the top three) without teams.
+            local solo = setup.format == "solo"
+            alice.ns.MainWindow:Show("contest")
+            local dashboard = alice.ns.Dashboard
+            local cards = 0
+            for _, card in ipairs(dashboard.cards.list) do
+                if card:IsShown() then cards = cards + 1 end
+            end
+            T.eq(cards, setup.teams and 4 or 2, "score cards")
+            T.eq(dashboard.cards.versus:IsShown(), not solo and not setup.teams, "crossed swords between two teams")
+            T.eq(dashboard.standings.columns.team:GetText(), solo and "Player" or "Team")
+            T.eq(alice.ns.MainWindow.tabs[2].label:GetText(), solo and "Players" or "Teams", "the second tab's title")
+        end
+
+        local world = T.World.New()
+        local zoe = T.Client(world, { name = "Zoe", battleTag = "Zoe#1009", level = 3, faction = "Horde" })
+        zoe:Slash("/hct", "")
+        local page = zoe.ns.MainWindow:GetPage("contest")
+        local form = page.state.form
+        T.eq(form.side, 2, "the side defaults to the character's faction")
+        for _, format in ipairs({ "solo", "factions", "teams" }) do
+            form.format, form.teamCount = format, 4
+            zoe.ns.MainWindow:Show("contest")
+        end
+        form.names[3] = "Third Wheel"
+        local opts = page.CreateOptions(form)
+        T.eq(#opts.teams, 4)
+        T.eq(opts.teams[3], "Third Wheel")
+        T.truthy(zoe.ns.Lobby:Create(opts))
+        T.eq(#zoe.ns.Store:Contest().teams, 4)
+        T.eq(zoe.ns.Store:Contest().teams[3].name, "Third Wheel")
+        world:Advance(2)
+    end },
+
+    { "the contest tab is the dashboard: cards, standings, activity, highlights and sync status", function()
+        local world, alice, bob = Scene()
+        local ns = alice.ns
+        alice:Slash("/hct", "")
+        T.eq(ns.MainWindow.current.key, "contest")
+        local d = ns.Dashboard
+        T.eq(ns.MainWindow.view, d.root, "the dashboard replaces the AceGUI content")
+        -- The mock's frames are tiny; give the dashboard a real window's size.
+        d.root.GetWidth = function() return 904 end
+        d.root.GetHeight = function() return 516 end
+        d:Update()
+
+        T.eq(d.cards.list[1].name:GetText(), ns.Teams:Name(1))
+        T.eq(d.cards.list[2].name:GetText(), ns.Teams:Name(2))
+        T.truthy(d.standings.visible >= 10, "rows that fit: " .. d.standings.visible)
+        T.eq(#d.list, 2, "both characters are listed")
+        local rows = d.standings.rows
+        T.eq(rows[1].guid, alice.state.guid, "the living level 24 leads")
+        T.truthy(rows[1].name:GetText():find("Alice", 1, true))
+        T.eq(rows[1].status:GetText(), "Alive")
+        T.eq(rows[2].status:GetText(), "Fallen")
+        T.truthy(rows[2].mine:IsShown() == false and rows[1].mine:IsShown(), "own characters are marked")
+
+        local feed = {}
+        for _, row in ipairs(d.activity.rows) do
+            if row:IsShown() then feed[#feed + 1] = row.text:GetText() end
+        end
+        feed = table.concat(feed, "\n")
+        T.truthy(feed:find("died at level 12", 1, true), "Bob's death is in the feed:\n" .. feed)
+        T.truthy(feed:find("reached level 20", 1, true), "Alice's level checkpoint is in the feed:\n" .. feed)
+        T.truthy(feed:find("joined the contest", 1, true), "joining is in the feed:\n" .. feed)
+        T.eq(d.highlights.cells[5].label:GetText(), "Deaths (1)")
+        T.truthy(d.progress.total:GetText():find("pts in all", 1, true))
+
+        ns.MainWindow:UpdateStatus()
+        T.truthy(ns.MainWindow.footer.sync:GetText():find("1 player online", 1, true), ns.MainWindow.footer.sync:GetText())
+        T.truthy(ns.MainWindow.footer.updated:GetText():find("^Last update: "), ns.MainWindow.footer.updated:GetText())
+
+        -- Hovering a row explains its points; scrolling stays in range; a click opens its achievements.
+        rows[2].__scripts.OnEnter(rows[2])
+        d.standings.__scripts.OnMouseWheel(d.standings, -1)
+        T.eq(d.offset, 0, "two characters never scroll")
+        rows[2].__scripts.OnClick(rows[2])
+        T.eq(ns.MainWindow.current.key, "achievements")
+        T.eq(ns.MainWindow:GetPage("achievements").state.character, bob.state.guid)
+        world:Advance(25) -- the window's tick refreshes the times
+    end },
+
+    { "the dashboard's start button is for the creator, until the contest starts", function()
+        local world, alice, bob = Scene()
+        alice:Slash("/hct", "")
+        bob:Slash("/hct", "")
+        T.truthy(alice.ns.Dashboard.header.start:IsShown(), "the creator can start the contest")
+        T.falsy(bob.ns.Dashboard.header.start:IsShown(), "other players can't")
+        T.truthy(alice.ns.Dashboard.header.info[4].text:GetText():find("Waiting to start", 1, true))
+        alice.ns.Lobby:Start()
+        world:Advance(5)
+        T.falsy(alice.ns.Dashboard.header.start:IsShown(), "gone once started")
+        T.truthy(bob.ns.Dashboard.header.info[4].text:GetText():find("In progress", 1, true), "every player sees the start")
     end },
 
     { "the event recorder writes what fires, skips noise, and stops", function()
@@ -113,11 +229,11 @@ T.describe("ui", {
         local ns = alice.ns
         ns.MainWindow:Toggle()
         T.truthy(ns.MainWindow:IsShown())
-        ns.MainWindow:Show("overview")
+        ns.MainWindow:Show("teams")
         bob.state.level = 13
         bob:Fire("PLAYER_LEVEL_UP", 13)
         world:Advance(8)
-        ns.MainWindow:Toggle("overview")
+        ns.MainWindow:Toggle("teams")
         T.falsy(ns.MainWindow:IsShown(), "toggled closed")
     end },
 

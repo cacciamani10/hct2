@@ -34,12 +34,13 @@ end
 
 T.World = World
 
--- A contest hosted by `host` that each { client, side } in `members` joins through the lobby.
--- Members must be able to reach the host: a shared guild or Battle.net friendship.
+-- A contest hosted by `host` that each { client, team } in `members` joins through the lobby (no
+-- team when every player is on their own). Members must be able to reach the host: a shared guild
+-- or Battle.net friendship. opts: name, cap, faction, side (the host's team), format, teams (names).
 function T.Contest(world, host, members, opts)
     opts = opts or {}
     local ok, err = host.ns.Lobby:Create({ name = opts.name or "Test Contest", cap = opts.cap or 10,
-        faction = opts.faction, team = opts.side or 1 })
+        faction = opts.faction, team = opts.side or 1, format = opts.format, teams = opts.teams })
     assert(ok, err)
     world:Advance(1)
     for _, member in ipairs(members or {}) do

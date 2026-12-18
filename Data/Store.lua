@@ -4,9 +4,12 @@
 -- SavedVariable HardcoreChallengeTrackerDB (AceDB):
 --   global  -- contest data, shared by every character on the account
 --     schema
---     contest            = { id, name, host, createdAt, cap, faction, state, startedAt,       (synced)
---                            teams = { { name }, { name } },
+--     contest            = { id, name, host, createdAt, format, cap, faction, state,          (synced)
+--                            startedAt, teams = { { name, faction }, ... },
 --                            members = { [battleTag] = { team, joinedAt } }, rev, updatedAt }
+--                          format "teams" (2-4 teams), "factions" (Alliance vs Horde: each team
+--                          has a faction) or "solo" (no teams; members have no team). See
+--                          Data/Teams.lua.
 --                          The contest we are in (nil when none); its host's client owns it.
 --     contestId          = contest.id; the records below belong to this contest
 --     users[battleTag]   = { battleTag, team, rev, updatedAt }                       (synced)
@@ -180,6 +183,18 @@ function Store:Progress(guid)
     p.rares = p.rares or {}           -- [creature ID] = true, unique rares killed
     p.exploredZones = p.exploredZones or {} -- [uiMapID] = true, every map piece revealed
     return p
+end
+
+-- When any record we hold last changed (its owner's clock), or nil when we hold none.
+function Store:LastUpdated()
+    local latest = self.data.contest and tonumber(self.data.contest.updatedAt) or nil
+    for _, records in ipairs({ self.data.users, self.data.characters }) do
+        for _, record in pairs(records) do
+            local at = tonumber(record.updatedAt)
+            if at and (not latest or at > latest) then latest = at end
+        end
+    end
+    return latest
 end
 
 -- { contest = rev, users = { [tag] = rev }, characters = { [guid] = rev } }: what we have.

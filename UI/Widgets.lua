@@ -155,6 +155,23 @@ function W.EditBox(parent, label, state, key, width)
     return box
 end
 
+-- "Created by X  -  3 teams of up to 4  -  either faction  -  waiting to start"
+function W.DescribeContest(contest)
+    local format, parts = ns.Teams:Format(contest), { "Created by " .. contest.host }
+    if format == "solo" then
+        parts[#parts + 1] = string.format("every player for themselves, up to %d players", contest.cap)
+    elseif format == "factions" then
+        parts[#parts + 1] = string.format("Alliance vs Horde, up to %d per side", contest.cap)
+    else
+        parts[#parts + 1] = string.format("%d teams of up to %d", #contest.teams, contest.cap)
+    end
+    if format ~= "factions" then
+        parts[#parts + 1] = contest.faction and (contest.faction .. " characters only") or "either faction"
+    end
+    parts[#parts + 1] = contest.state == "lobby" and "waiting to start" or ("started " .. ns.Util.FormatDate(contest.startedAt))
+    return table.concat(parts, "  -  ")
+end
+
 -- "Name" in class color, red and marked when dead.
 function W.CharacterName(char)
     local name = char.name or "?"

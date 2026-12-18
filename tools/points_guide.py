@@ -2,7 +2,7 @@
 
     python tools/points_guide.py [output.pdf]
 
-Every number comes from Config/Contest.lua and Config/Definitions.lua, so regenerate the guide
+Every number comes from Config/Rules.lua and Config/Definitions.lua, so regenerate the guide
 whenever those change. Default output: HCT-Points-Guide.pdf in the repository root.
 """
 from __future__ import annotations
@@ -176,9 +176,9 @@ def build(out: Path):
     by_category = {}
     for d in all_defs:
         by_category.setdefault(d.category, []).append(d)
-    teams = lua_list(contest.defaultTeams)
-    team_line = " vs ".join(
-        f'<font color="{hexcolor(t.color)}"><b>{escape(t.name)}</b></font>' for t in teams) + " (or sides you name)"
+    formats = lua_list(contest.formats)
+    format_line = " &nbsp;&middot;&nbsp; ".join(f"<b>{escape(f.name)}</b>" for f in formats)
+    max_teams = len(lua_list(contest.defaultTeams))
 
     story = []
 
@@ -188,13 +188,14 @@ def build(out: Path):
         Spacer(1, 4),
         P(f"Hardcore Challenge Tracker &nbsp;|&nbsp; {escape(contest.title)}", "subtitle"),
         Spacer(1, 2),
-        P(team_line, "subtitle"),
+        P(format_line, "subtitle"),
         Spacer(1, 12),
     ]
 
     story.append(note(
         "<b>The short version</b><br/>"
-        "&bull; Every character you play earns points for your team. Alts count too.<br/>"
+        "&bull; Every character you play earns points for your team, or for you when every player is on "
+        "their own. Alts count too.<br/>"
         "&bull; A character's score is <b>levels + achievements + bounties + feats</b>.<br/>"
         f"&bull; If a character dies it keeps only <b>{keep_pct}%</b> of its level, achievement and "
         "bounty points. Feat points are never lost.<br/>"
@@ -352,7 +353,7 @@ def build(out: Path):
         P("5. What happens when you die", "h1"),
         P(f"A dead character keeps <b>{keep_pct}%</b> of its level, achievement and bounty points, rounded "
           "down for each category. Feat points stay. Your other characters are not affected, so a new "
-          "character starts earning for your team right away."),
+          "character starts earning right away."),
         Spacer(1, 6),
         P(f"<b>Example:</b> a level {example['level']} character with the level 10, 20 and 30 checkpoints, "
           "Apprentice and Journeyman Alchemist, The Deadmines, Wailing Caverns and "
@@ -370,13 +371,16 @@ def build(out: Path):
         P("6. Good to know", "h1"),
         *bullets([
             "<b>Joining:</b> type /hct and open the <b>Contest</b> tab. Contests your online Battle.net friends "
-            "and guildmates are in are listed there; pick a side with an open seat. Or create your own and "
+            "and guildmates are in are listed there; pick a team with an open seat. Or create your own and "
             "invite friends with one click. No BattleTags to type.",
-            "<b>Switching sides</b> is allowed until the contest's creator starts it. After that, sides are locked.",
-            "<b>Who counts:</b> the creator chooses whether Alliance, Horde or either faction's characters count.",
+            f"<b>Formats:</b> the creator picks <b>teams</b> (2 to {max_teams}, with names they choose), "
+            "<b>Alliance vs Horde</b>, or <b>every player for themselves</b>, ranked on their own points.",
+            "<b>Switching teams</b> is allowed until the contest's creator starts it. After that, teams are locked.",
+            "<b>Who counts:</b> the creator chooses whether Alliance, Horde or either faction's characters count. "
+            "In Alliance vs Horde, only your characters of your side's faction count.",
             "<b>Staying in sync:</b> progress travels between Battle.net friends and through your guild. Be friends "
             "with at least one other player in the contest (ideally its creator) and you'll see everyone.",
-            "<b>Team totals</b> add up every character of every player on the side, alive or dead.",
+            "<b>Team totals</b> add up every character of every player on the team, alive or dead.",
             "<b>Commands:</b> /hct opens the tracker, /hct sync shares your data right away.",
         ]),
     ]))

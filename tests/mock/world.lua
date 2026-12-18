@@ -204,6 +204,59 @@ function RegionMethods:UnregisterEvent(event) self.__events[event] = nil end
 function RegionMethods:UnregisterAllEvents() self.__events = {} self.__allEvents = nil end
 function RegionMethods:RegisterAllEvents() self.__allEvents = true end
 function RegionMethods:IsEventRegistered(event) return self.__events[event] == true end
+-- Anchors, checked like the game does: a region can't be anchored to itself or to a region that is
+-- (through its own anchors) anchored to it. The game raises an error; so does the mock.
+local function DependsOn(region, target, seen)
+    if region == target then return true end
+    if seen[region] then return false end
+    seen[region] = true
+    for _, relative in pairs(rawget(region, "__anchors") or {}) do
+        if DependsOn(relative, target, seen) then return true end
+    end
+    return false
+end
+
+local POINTS = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true,
+    BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true, ALL = true }
+local LAYERS = { BACKGROUND = true, BORDER = true, ARTWORK = true, OVERLAY = true, HIGHLIGHT = true }
+
+local function Anchor(region, point, relative)
+    if not POINTS[point] then error("Invalid anchor point " .. tostring(point), 3) end
+    if type(relative) == "string" then relative = region.__client and region.__client.namedFrames[relative] end
+    if type(relative) ~= "table" then relative = rawget(region, "__parent") end
+    if not relative then return end
+    if DependsOn(relative, region, {}) then
+        error("Cannot anchor to a region dependent on it (" .. tostring(point) .. ")", 3)
+    end
+    local anchors = rawget(region, "__anchors") or {}
+    anchors[point] = relative
+    rawset(region, "__anchors", anchors)
+end
+
+function RegionMethods:SetPoint(point, relative) Anchor(self, point, relative) end
+-- Draw layers and sublevels, as the game checks them.
+local function CheckLayer(layer, sublevel)
+    if layer ~= nil and not LAYERS[layer] then error("Invalid draw layer " .. tostring(layer), 3) end
+    if sublevel ~= nil and (type(sublevel) ~= "number" or sublevel < -8 or sublevel > 7) then
+        error("Invalid sublevel " .. tostring(sublevel), 3)
+    end
+end
+function RegionMethods:CreateTexture(name, layer, _, sublevel)
+    CheckLayer(layer, sublevel)
+    return NewRegion(self.__client, "Texture", name, self)
+end
+function RegionMethods:CreateFontString(name, layer)
+    CheckLayer(layer)
+    return NewRegion(self.__client, "FontString", name, self)
+end
+function RegionMethods:SetJustifyH(justify)
+    if justify ~= "LEFT" and justify ~= "CENTER" and justify ~= "RIGHT" then error("Invalid justify " .. tostring(justify), 2) end
+end
+function RegionMethods:SetAllPoints(relative)
+    rawset(self, "__anchors", nil)
+    Anchor(self, "ALL", relative)
+end
+function RegionMethods:ClearAllPoints() rawset(self, "__anchors", nil) end
 function RegionMethods:SetScript(name, fn) self.__scripts[name] = fn end
 function RegionMethods:GetScript(name) return self.__scripts[name] end
 function RegionMethods:HookScript(name, fn)
@@ -545,6 +598,8 @@ function Client:BuildEnv()
     env.GetMoney = function() return state.money end
     env.UnitClass = function(unit) return state.class:lower(), state.class, 1 end
     env.UnitRace = function(unit) return state.race, state.race, 1 end
+    env.UnitSex = function() return state.sex or 2 end
+    env.GetPlayerInfoByGUID = function() return nil end
     env.UnitFactionGroup = function(unit) return state.faction, state.faction end
     env.UnitIsDeadOrGhost = function(unit) return UnitIs(unit) and state.dead end
     env.UnitIsGhost = env.UnitIsDeadOrGhost
@@ -768,6 +823,9 @@ function Client:BuildEnv()
         OpenToCategory = function(id) client.openedSettings = id end,
     }
     env.RAID_CLASS_COLORS = setmetatable({}, { __index = function() return { r = 1, g = 1, b = 1, colorStr = "ffffffff" } end })
+    env.CLASS_ICON_TCOORDS = { WARRIOR = { 0, 0.25, 0, 0.25 }, MAGE = { 0.25, 0.5, 0, 0.25 } }
+    env.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+    env.BackdropTemplateMixin = {}
 
     -- GlobalStrings used by the addon
     env.LOOT_ITEM_SELF = "You receive loot: %s."

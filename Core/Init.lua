@@ -16,7 +16,7 @@ ns.version = (GetMetadata and GetMetadata(addonName, "Version")) or "dev"
 -- Wire-protocol and storage versions. Bump PROTOCOL when a message changes shape in a way older
 -- clients would misread; bump SCHEMA when SavedVariables need a migration (see Data/Store.lua).
 ns.PREFIX = "HCTracker" -- AceComm prefix (max 16 chars). Distinct from 1.x's "HCT2Addon" on purpose.
-ns.PROTOCOL = 3
+ns.PROTOCOL = 4 -- 4: contest formats (teams, Alliance vs Horde, every player for themselves)
 ns.SCHEMA = 3
 
 -- Internal message names published on ns.Events (see Core/Events.lua).

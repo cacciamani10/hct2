@@ -23,13 +23,14 @@ Config\Rules.lua
 Config\Definitions.lua
 Config\MapData.lua
 
-# Domain: storage, sides, scoring, achievements, the local player, the contest lobby
+# Domain: storage, sides, scoring, achievements, the local player, the contest lobby, recent activity
 Data\Store.lua
 Data\Teams.lua
 Data\Scoring.lua
 Data\Achievements.lua
 Data\Player.lua
 Data\Lobby.lua
+Data\Activity.lua
 
 # Sharing data with friends and the guild
 Sync\Protocol.lua
@@ -55,9 +56,12 @@ Trackers\ExplorationTracker.lua
 
 # Interface
 UI\Widgets.lua
+UI\Skin.lua
+UI\Atlas.lua
 UI\MainWindow.lua
+UI\Dashboard.lua
 UI\Pages\Contest.lua
-UI\Pages\Overview.lua
+UI\Pages\Teams.lua
 UI\Pages\Characters.lua
 UI\Pages\Achievements.lua
 UI\Pages\Rules.lua

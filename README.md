@@ -1,7 +1,8 @@
 # Hardcore Challenge Tracker
 
-A World of Warcraft addon for hardcore contests between friends. Players pick one of two sides and earn
-points for levels, achievements, bounties and feats; deaths cost points. Progress is shared with the
+A World of Warcraft addon for hardcore contests between friends. Players compete in teams, Alliance
+against Horde, or each on their own, and earn points for levels, achievements, bounties and feats;
+deaths cost points. Progress is shared with the
 other players over Battle.net and your guild, so everyone sees live standings. Contests are created
 and joined in game: nobody edits a file or types a BattleTag.
 
@@ -21,16 +22,39 @@ Install by unzipping a release into `Interface\AddOns` (the folder must be named
 
 ### Starting a contest
 
-1. One player opens `/hct` and, on the **Contest** tab, names the contest and its two sides, picks the
-   players per side and which faction counts, and clicks *Create contest*.
+1. One player opens `/hct` and, on the **Contest** tab, names the contest, picks its format and the
+   number of players, and clicks *Create contest*. The formats:
+   * **Teams:** 2 to 4 teams with names the creator picks. Optionally only Alliance or only Horde
+     characters count.
+   * **Alliance vs Horde:** each player picks a side, and only their characters of that faction count
+     for it.
+   * **Every player for themselves:** no teams; every player is ranked on their own points. Optionally
+     limited to one faction.
 2. Friends see it on their own Contest tab: contests their online Battle.net friends and guildmates
-   are in are listed automatically. The creator can also click *Invite* next to a friend.
-3. Each player picks a side. A full side can't be joined. Players can switch sides until the creator
-   clicks *Start contest*; then the sides lock (players can still take an open seat).
+   are in are listed automatically. The creator can also click *Invite* next to a friend on the
+   **Teams** tab.
+3. Each player picks a team (or just joins, without teams). A full team or contest can't be joined.
+   Players can switch teams on the Teams tab until the creator clicks *Start contest*; then the teams
+   lock (players can still take an open seat).
 
 Everyone must be Battle.net friends with the creator, or share their guild, to join. After that, data
 reaches every member as long as each is friends with at least one other member or shares a guild with
 one: members pass on what they hear. The creator has to be online while players join, not after.
+
+### The window
+
+The header shows the contest, player count, sync state and last update. Click the sync indicator
+to request fresh data. Drag the header to move the window or the lower-right corner to resize it.
+
+* **Contest** shows standings, recent activity and scoring highlights. Hover a character to see
+  points or click to open their achievements. Before joining, use this tab to find or create a contest.
+* **Teams** (**Players** in solo contests) shows player totals and rosters. Click a player to inspect
+  their top character. Compare teams by scoring category, invite friends or manage the contest here.
+* **Characters** lets you filter, group and sort the roster. Click a row to see the character's
+  profile and death penalty. Portraits are race illustrations. Each group scrolls independently.
+* **Achievements** shows progress for a contest, team or character. Select a category to browse goals,
+  or view recent completions, first-only feats and repeatable bounties.
+* **Rules** explains eligibility, level brackets, checkpoint bonuses, rewards and death penalties.
 
 ### Scoring
 
@@ -68,10 +92,13 @@ HardcoreChallengeTracker.toc   load order
 embeds.xml                      vendored Ace3 libraries (Libs/, see Libs/README.md)
 Core/        Init (addon object, shared namespace), Util, Log, Compat, Events, Diagnostics
 Config/      Rules and definitions: data only
-Data/        Store (SavedVariables and merging), Teams, Scoring, Achievements, Player, Lobby (contests)
+Data/        Store (SavedVariables and merging), Teams, Scoring, Achievements, Player, Lobby (contests),
+             Activity (recent events, derived from the records)
 Sync/        Protocol (wire format, validation), Friends (Battle.net), Transport (guild + Battle.net), Sync
 Trackers/    game events -> Player operations (character, professions, dungeons, raids, quests, ...)
-UI/          MainWindow with a page registry, Pages/*, Options, Commands
+UI/          Skin and Atlas (shared controls), MainWindow (frame, tabs and page registry),
+             Dashboard (the Contest tab), Pages/*, Options, Commands
+Media/       game textures, including the shared window and icon sheets in Tracker/
 tests/       mocked WoW client and specs (not shipped)
 tools/       dev.py: tests, linking into the game, reading the in-game log, packaging
 ```
@@ -90,8 +117,13 @@ Design rules:
 
 ### Contests
 
-The contest record (name, sides, cap, faction rule, state, members) is owned by its creator's client.
-Joining or switching sides is a request to that client, which checks the cap and records the seat, so
+The contest record (name, format, teams, cap, faction rule, state, members) is owned by its creator's
+client. Its format is `teams`, `factions` (Alliance vs Horde: each of the two teams carries a faction)
+or `solo` (no teams, and members have none); received records are rebuilt from what their format
+allows. A character scores only if the contest's faction rule, and in Alliance vs Horde its owner's
+side, admits it. Every client applies that rule to every character (`Teams:Counts`), so switching
+sides in Alliance vs Horde moves points at once.
+Joining or switching teams is a request to that client, which checks the cap and records the seat, so
 two players can never take the last seat at once. The record is shared like any other, and each player
 belongs to one contest at a time; joining another starts fresh.
 

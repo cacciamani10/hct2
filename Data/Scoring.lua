@@ -81,9 +81,14 @@ function Scoring.Character(char, featWinners)
 end
 
 -- Full standings, cached until the store changes:
---   characters[guid] = breakdown
---   users[tag]       = { battleTag, team, points, characters, alive }   -- contest members only
---   teams[index]     = { index, points, members = { tag, ... } }   -- members sorted by points
+--   characters[guid] = breakdown            -- only characters that count (Teams:Counts)
+--   users[tag]       = { battleTag, team, points, characters, alive, rank }   -- contest members only
+--   teams[index]     = { index, points, members = { tag, ... } }   -- members sorted by points;
+--                                                                   -- empty without teams
+--   ranking          = { tag, ... }   every member, best first; rank 1 for the leaders, equal
+--                                     points share a rank (1, 1, 3)
+--   totals           = { level, achievements, bounties, feats, lost, deaths, characters, points }
+--                      over every character that counts (lost: points deaths took away)
 local cache
 
 function Scoring.Invalidate()
@@ -96,11 +101,13 @@ function Scoring.Standings()
     local contest = ns.Store:Contest()
     local members = contest and contest.members or {}
     local characters = {}
+    -- Nor do characters of a faction the contest (or, in Alliance vs Horde, the owner's side) excludes.
     for guid, char in pairs(ns.Store:Characters()) do
-        if char.owner and members[char.owner] then characters[guid] = char end
+        if char.owner and members[char.owner] and ns.Teams:Counts(char, contest) then characters[guid] = char end
     end
     local winners = Scoring.FeatWinners(characters)
-    local result = { characters = {}, users = {}, teams = {}, featWinners = winners }
+    local totals = { level = 0, achievements = 0, bounties = 0, feats = 0, lost = 0, deaths = 0, characters = 0, points = 0 }
+    local result = { characters = {}, users = {}, teams = {}, ranking = {}, featWinners = winners, totals = totals }
 
     for index = 1, ns.Teams:Count() do
         result.teams[index] = { index = index, points = 0, members = ns.Teams:Members(index) }
@@ -116,18 +123,31 @@ function Scoring.Standings()
         u.points = u.points + breakdown.total
         u.characters = u.characters + 1
         if not char.isDead then u.alive = u.alive + 1 end
+        for _, field in ipairs({ "level", "achievements", "bounties", "feats", "lost" }) do
+            totals[field] = totals[field] + breakdown[field]
+        end
+        totals.points = totals.points + breakdown.total
+        totals.characters = totals.characters + 1
+        if char.isDead then totals.deaths = totals.deaths + 1 end
     end
 
-    for _, u in pairs(result.users) do
-        local team = result.teams[u.team]
+    local function Better(a, b)
+        local pa, pb = result.users[a].points, result.users[b].points
+        if pa ~= pb then return pa > pb end
+        return a:lower() < b:lower()
+    end
+    for tag, u in pairs(result.users) do
+        local team = u.team and result.teams[u.team]
         if team then team.points = team.points + u.points end
+        result.ranking[#result.ranking + 1] = tag
     end
     for _, team in ipairs(result.teams) do
-        table.sort(team.members, function(a, b)
-            local pa, pb = result.users[a].points, result.users[b].points
-            if pa ~= pb then return pa > pb end
-            return a:lower() < b:lower()
-        end)
+        table.sort(team.members, Better)
+    end
+    table.sort(result.ranking, Better)
+    for i, tag in ipairs(result.ranking) do
+        local u, previous = result.users[tag], result.users[result.ranking[i - 1]]
+        u.rank = (previous and previous.points == u.points) and previous.rank or i
     end
 
     cache = result

@@ -16,10 +16,18 @@ local RETRY_INTERVAL, MAX_ATTEMPTS = 2, 30
 -- Identity
 ---------------------------------------------------------------------------------------------------
 
-local function Ineligibility(contest)
+-- Why this character can't count in `contest` for `battleTag`, or nil if it can. Scoring applies the
+-- same rule to everyone's characters (Teams:Counts).
+local function Ineligibility(contest, battleTag)
     local faction = UnitFactionGroup("player")
     if contest.faction and faction ~= contest.faction then
         return string.format("\"%s\" is for %s characters (this one is %s)", contest.name, contest.faction, tostring(faction))
+    end
+    local member = contest.members[battleTag]
+    local required = member and ns.Teams:Faction(member.team, contest)
+    if required and faction ~= required then
+        return string.format("you play for the %s in \"%s\", so only your %s characters count (this one is %s)",
+            required, contest.name, required, tostring(faction))
     end
 end
 
@@ -63,7 +71,7 @@ function Player:UpdateTracking()
         self.eligible, self.trackedContest = false, nil
         return
     end
-    local reason = Ineligibility(contest)
+    local reason = Ineligibility(contest, self.battleTag)
     if reason then
         if self.eligible ~= false or self.trackedContest ~= contest.id then
             ns.Print("This character is not tracked: %s.", reason)
@@ -71,9 +79,10 @@ function Player:UpdateTracking()
         self.eligible, self.trackedContest = false, contest.id
         return
     end
-    self.eligible = true
-    if self.trackedContest == contest.id then return end
-    self.trackedContest = contest.id
+    -- Eligibility can change within a contest too: switching sides in Alliance vs Horde.
+    local wasTracking = self.eligible and self.trackedContest == contest.id
+    self.eligible, self.trackedContest = true, contest.id
+    if wasTracking then return end
     self:EnsureRecords()
     ns.Events:Publish(ns.MSG.TRACKING_STARTED)
     ns.Events:Publish(ns.MSG.PROGRESS_CHANGED, self.guid)

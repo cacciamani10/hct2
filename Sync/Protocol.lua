@@ -11,7 +11,8 @@
 -- Lobby (between anyone):
 --   HI    d = { contest = record or nil, reply = bool }                  presence: who has the addon
 --   INV   d = { contest = record }                                        an invitation
---   JOIN  d = { contest = id, team = n }    to the host                   join or switch sides
+--   JOIN  d = { contest = id, team = n }    to the host                   join or switch teams
+--                                           (no team when every player is on their own)
 --   DENY  d = { contest = id, reason = text }  from the host
 --   LEAVE d = { contest = id }              to the host
 --
@@ -101,33 +102,54 @@ end
 
 local FACTIONS = { Alliance = true, Horde = true }
 local STATES = { lobby = true, started = true }
+local FORMATS = { teams = true, factions = true, solo = true }
+
+-- The teams of a contest, rebuilt from what its format allows rather than taken as sent:
+-- "teams" has 2 to #defaultTeams named teams, "factions" exactly Alliance and Horde, "solo" none.
+local function SanitizeTeams(format, teams)
+    local clean = {}
+    if format == "factions" then
+        for i, side in ipairs(ns.Rules.factionTeams) do clean[i] = { name = side.name, faction = side.faction } end
+    elseif format == "teams" then
+        local defaults, count = ns.Rules.defaultTeams, 0
+        if type(teams) == "table" then
+            while count < #defaults and type(teams[count + 1]) == "table" do count = count + 1 end
+        end
+        for i = 1, math.max(count, 2) do
+            local team = type(teams) == "table" and teams[i]
+            clean[i] = { name = (type(team) == "table" and Str(team.name, 32)) or defaults[i].name }
+        end
+    end
+    return clean
+end
 
 function Protocol.SanitizeContest(rec)
     if type(rec) ~= "table" or not Str(rec.id) or not IsBattleTag(rec.host) or not STATES[rec.state] then return nil end
     local maxCap = ns.Rules.maxCap
+    local format = FORMATS[rec.format] and rec.format or "teams"
     local clean = {
         id = rec.id,
         name = Str(rec.name, 48) or "Contest",
         host = rec.host,
         createdAt = Num(rec.createdAt, 0),
+        format = format,
         cap = Num(rec.cap, 1, maxCap) or ns.Rules.defaultCap,
-        faction = FACTIONS[rec.faction] and rec.faction or nil,
+        -- Alliance vs Horde limits each side to its own faction instead.
+        faction = format ~= "factions" and FACTIONS[rec.faction] and rec.faction or nil,
         state = rec.state,
         startedAt = Num(rec.startedAt, 0),
         rev = Num(rec.rev, 0) or 0,
         updatedAt = Num(rec.updatedAt, 0),
-        teams = {},
+        teams = SanitizeTeams(format, rec.teams),
         members = {},
     }
-    for i, default in ipairs(ns.Rules.defaultTeams) do
-        local team = type(rec.teams) == "table" and rec.teams[i]
-        clean.teams[i] = { name = (type(team) == "table" and Str(team.name, 32)) or default.name }
-    end
-    local count = 0
+    local solo, count = format == "solo", 0
+    local maxMembers = maxCap * math.max(#clean.teams, 1)
     for tag, member in pairs(type(rec.members) == "table" and rec.members or {}) do
-        local team = type(member) == "table" and Num(member.team, 1, #clean.teams)
-        if IsBattleTag(tag) and team and count < maxCap * #clean.teams then
-            clean.members[tag] = { team = team, joinedAt = Num(member.joinedAt, 0) }
+        -- Every member has a team, except when every player is on their own.
+        local team = type(member) == "table" and not solo and Num(member.team, 1, #clean.teams)
+        if IsBattleTag(tag) and type(member) == "table" and (solo or team) and count < maxMembers then
+            clean.members[tag] = { team = team or nil, joinedAt = Num(member.joinedAt, 0) }
             count = count + 1
         end
     end
